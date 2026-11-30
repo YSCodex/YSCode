@@ -6,7 +6,7 @@ No account and no cloud backend.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-- Website and download: https://yscode.yscodex.workers.dev
+- Website and download: https://yscode.me
 - Releases (signed APK + SHA-256): https://github.com/YSCodex/YSCode/releases
 - Bugs and ideas: [open an issue](https://github.com/YSCodex/YSCode/issues/new/choose)
 

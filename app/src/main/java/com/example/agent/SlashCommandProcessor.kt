@@ -47,6 +47,8 @@ class SlashCommandProcessor(
             "Do a read-only security review of this project (or the changes I name): hard-coded secrets, injection, path traversal, unsafe deserialization, weak auth, insecure defaults, risky dependencies. Cite file:line, explain impact, and propose fixes. \$ARGUMENTS"),
         "/fix" to ("Run build/tests, fix failures at the root cause" to
             "Run this project's build, tests and linter. Find every failure, fix the ROOT cause with minimal changes, and re-run until everything is green. Report what you changed and what you verified. \$ARGUMENTS"),
+        "/check" to ("Check the project for errors and fix them" to
+            "Run the check tool on the whole project (or the path I name). Fix every reported error at its root cause with minimal edits, re-run check until it is clean, then also run the project's own build or tests if it has any. Report what you fixed. \$ARGUMENTS"),
         "/explain" to ("Explain how the project or given code works" to
             "Explain how this project (or the code I point to) works: architecture, entry points, data flow and key files with paths. Be concise and concrete. \$ARGUMENTS"),
         "/refactor" to ("Refactor safely without changing behavior" to

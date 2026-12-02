@@ -195,7 +195,9 @@ data class ChatRequest(
     val supportsTools: Boolean = true,
     /** Set by the agent loop; used by providers that run their own agent in the project folder. */
     val projectDir: java.io.File? = null,
-    val sessionId: String? = null
+    val sessionId: String? = null,
+    /** PermissionMode name (PLAN/ASK/AUTO_EDIT/YOLO). Providers that run their own agent (agy) map it to their own flags. */
+    val permissionMode: String = ""
 )
 
 sealed class LlmEvent {

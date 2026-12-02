@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.5
+- **Antigravity Plan mode works:** in Plan mode agy only investigates and writes a plan (no edits). The plan appears as a "Plan Ready" card; Approve & run switches to Auto-edit and agy implements it in the same conversation, Edit plan sends your feedback. YOLO now really auto-approves in agy.
+- **New `check` tool (project doctor):** finds syntax errors with file:line in JavaScript, JSON, inline scripts in HTML, Python and shell files. Fast, read-only, nothing is built or run. A missing checker is reported as skipped, never as a pass.
+- **Auto-check after edits:** when the agent writes or edits one of those files, it is checked at once and any problem goes straight back to the agent to fix. The new `/check` command checks the whole project, fixes every error and re-checks until it is clean.
+- **Stronger agent:** engineering-quality rules (root cause first, follow project conventions, finish the job, review its own diff, verify before "done"). Subagent roles: explorer, planner, coder, tester, reviewer, with bigger step budgets for coder and tester.
+- **Longer tasks stay on track:** the live todo list survives context compaction, and very large tool results are capped before they reach the model (you still see the full output in the card).
+- **Safer web and MCP content:** results from web pages, the browser and MCP tools that look like instructions to an AI are flagged and not followed.
+- **Privacy (DPDP):** the usage-stats question lists exactly what is sent, why, for how long and who may agree (18+), and is asked again when the privacy notice changes. Settings, Privacy: your install ID, show what is stored about you, turn off stats and delete your usage data, delete the feedback you sent, and links to the privacy notice and request page. Feedback shows a delete code so you can delete your message later.
+
 ## 0.0.4
 - **Agent browser:** the agent has its own headless Chromium browser (`browser` tool) to test web apps on localhost and read JavaScript pages: open, snapshot (numbered elements), click, type, tap, drag, key, hover, scroll, wait, eval, html, network, console, viewport (mobile, tablet, desktop), screenshot, reload, back, close.
 - **Screenshots you can see:** every browser screenshot is saved in your project (`screenshots/`) and shown in the chat. Tap it to enlarge, save to Gallery or share. Options: full page, one element, numbered boxes that match the snapshot indexes.

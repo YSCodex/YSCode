@@ -27,13 +27,21 @@ import java.io.File
  */
 class AgyClient(private val agy: AgyManager) : LlmClient {
 
+    private companion object {
+        const val PLAN_PREFIX = "PLAN MODE (read-only). Do NOT create, edit, delete or move any files and do NOT run commands that change anything " +
+            "(no installs, no writing builds, no git commits). Only read and inspect the project. Reply with a short step-by-step plan: " +
+            "files to change, the approach, and how you will verify it. Do not start implementing; the user approves the plan first.\n\nUser request: "
+    }
+
     override fun stream(request: ChatRequest): Flow<LlmEvent> = flow {
         val state = agy.checkCached()
         if (!state.installed) { emit(LlmEvent.Error("Antigravity CLI is not installed. Open Providers > Antigravity and tap Install.")); return@flow }
         if (!state.signedIn) { emit(LlmEvent.Error("Not signed in to Antigravity. Open Providers > Antigravity and tap Sign in.")); return@flow }
 
-        val prompt = request.messages.lastOrNull { it.role == "user" && it.plainText().isNotBlank() }?.plainText()?.take(100_000)
-        if (prompt == null) { emit(LlmEvent.Done("stop")); return@flow }
+        val userPrompt = request.messages.lastOrNull { it.role == "user" && it.plainText().isNotBlank() }?.plainText()?.take(100_000)
+        if (userPrompt == null) { emit(LlmEvent.Done("stop")); return@flow }
+        val planMode = request.permissionMode == "PLAN"
+        val prompt = if (planMode) PLAN_PREFIX + userPrompt else userPrompt
 
         val cwd = request.projectDir ?: File("/")
         val conv = request.sessionId?.let { agy.conversationFor(it) }
@@ -42,7 +50,13 @@ class AgyClient(private val agy: AgyManager) : LlmClient {
             append(" --output-format stream-json --print-timeout 30m")
             request.model.takeIf { it.isNotBlank() && it != "default" }?.let { append(" --model ").append(AgyManager.shQuote(it)) }
             if (conv != null) append(" --conversation ").append(AgyManager.shQuote(conv))
-            append(if (agy.autoApprove) " --dangerously-skip-permissions" else " --mode accept-edits")
+            // Plan mode: pass no approval flag at all, so agy's own permission layer refuses writes (read-only investigation).
+            // YOLO (or the Antigravity auto-approve switch) approves everything; Ask/Auto-edit accept edits.
+            when {
+                planMode -> {}
+                agy.autoApprove || request.permissionMode == "YOLO" -> append(" --dangerously-skip-permissions")
+                else -> append(" --mode accept-edits")
+            }
         }
 
         val raw = ArrayList<String>()

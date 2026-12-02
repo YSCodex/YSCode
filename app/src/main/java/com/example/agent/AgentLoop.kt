@@ -25,6 +25,7 @@ import com.example.llm.LlmMessage
 import com.example.tools.AgentInteractionBridge
 import com.example.tools.ReadTracker
 import com.example.tools.Risk
+import com.example.tools.str
 import com.example.tools.TodoItem
 import com.example.tools.ToolContext
 import com.example.tools.ToolDiffInfo
@@ -404,10 +405,15 @@ class AgentLoop(
         var maxTokErrRetries = 0
         var ctxErrRetries = 0
 
+        // Antigravity runs its own agent, so YSCode's exit_plan_mode tool never gets called. Track the mode here so a
+        // plan approved by the user can switch the next agy turn from read-only to editing.
+        var agyMode = mode
+        val isAgy = provider.type == com.example.llm.ProviderType.AGY.name
+
         for (step in 1..settings.maxSteps) {
             if (contextManager.needsCompaction(systemPrompt, contextManager.slimForRequest(history), contextWindow, settings.autoCompactThreshold)) {
                 _activity.value = _activity.value.copy(currentPhase = "Compacting context")
-                history = contextManager.compact(history, primaryClient, modelId)
+                history = contextManager.compact(history, primaryClient, modelId, todoState.value)
                 replaceSessionWithCompacted(session.id, history)
             }
 
@@ -433,7 +439,8 @@ class AgentLoop(
                 reasoningEffort = settings.reasoningEffort,
                 supportsTools = supportsTools && !isCasualChat,
                 projectDir = projectDir,
-                sessionId = session.id
+                sessionId = session.id,
+                permissionMode = agyMode.name
             )
 
             val streamOutcome = streamWithRetryAndFallback(primaryClient, chatReq, settings) { a, t ->
@@ -456,7 +463,7 @@ class AgentLoop(
                 ) {
                     ctxErrRetries++
                     _activity.value = _activity.value.copy(currentPhase = "Compacting context")
-                    history = contextManager.compact(history, primaryClient, modelId)
+                    history = contextManager.compact(history, primaryClient, modelId, todoState.value)
                     replaceSessionWithCompacted(session.id, history)
                     continue
                 }
@@ -580,6 +587,34 @@ class AgentLoop(
                 history = history + doneMsg
             }
             val calls = if (externalOnly) emptyList() else allCalls
+            if (calls.isEmpty() && isAgy && agyMode == PermissionMode.PLAN) {
+                val planText = assistantMsg.parts.filterIsInstance<LlmContentPart.Text>().joinToString("\n") { it.text }.trim()
+                if (planText.isNotBlank()) {
+                    _activity.value = _activity.value.copy(currentPhase = "Waiting for plan approval", streamingText = "", streamingReasoning = "", activeTools = emptyList())
+                    val decision = interactionBridge.awaitPlanDecision(planText)
+                    val followUp = when (decision.action) {
+                        com.example.tools.PlanAction.APPROVE_AND_RUN -> {
+                            settingsStore.update { it.copy(defaultMode = PermissionMode.AUTO_EDIT) }
+                            agyMode = PermissionMode.AUTO_EDIT
+                            "Plan approved by the user. Implement it now. You may create and edit files. Verify your work when done."
+                        }
+                        com.example.tools.PlanAction.EDIT ->
+                            "The user wants changes to the plan: ${decision.feedback}\nRevise the plan (still read-only, do not edit files) and present it again."
+                        com.example.tools.PlanAction.REJECT -> null
+                    }
+                    if (followUp != null) {
+                        val fu = LlmMessage(
+                            id = "plan_" + UUID.randomUUID().toString().take(8),
+                            role = "user",
+                            parts = listOf(LlmContentPart.Text(followUp)),
+                            createdAt = nextTimestampMs()
+                        )
+                        persistMessage(session.id, fu)
+                        history = history + fu
+                        continue
+                    }
+                }
+            }
             if (calls.isEmpty()) {
                 // Auto-Test Loop: if code was modified, verify tests automatically!
                 if (editedCodeThisTurn && settings.autoTestAfterEdit && mode != PermissionMode.PLAN && testRetryCount < settings.autoTestMaxRetries) {
@@ -838,6 +873,17 @@ class AgentLoop(
             }
         }
 
+        // Fast syntax check of the file just written: a broken file is reported to the model right away instead of 10 steps later.
+        if (!res.isError && (call.name == "write_file" || call.name == "edit_file" || call.name == "multi_edit")) {
+            val editedPath = parsedArgs.str("path")
+            if (editedPath != null) {
+                val problems = runCatching {
+                    com.example.tools.CheckTool.quickCheck(ctx.env.resolveProjectPath(editedPath, ctx.projectDir), ctx)
+                }.getOrNull()
+                if (problems != null) res = res.copy(output = "${res.output}\n\n[auto-check] The file you just changed has problems. Fix them now:\n$problems".trim())
+            }
+        }
+
         val elapsed = System.currentTimeMillis() - tStart
         if (!isInteractiveUi) {
             updateToolCard(
@@ -856,7 +902,7 @@ class AgentLoop(
         } else {
             removeToolCard(call.id)
         }
-        return LlmContentPart.ToolResult(call.id, call.name, res.output, isError = res.isError)
+        return LlmContentPart.ToolResult(call.id, call.name, InjectionGuard.wrap(call.name, InjectionGuard.capOutput(res.output)), isError = res.isError)
     }
 
     private fun updateToolCard(state: StreamingToolState) {
@@ -1054,26 +1100,30 @@ class AgentLoop(
             ?: provider.defaultModel
         val client = clientFactory.create(provider)
         val effectiveAllowWrite = when (role) {
-            "explorer", "reviewer" -> false
+            "explorer", "reviewer", "planner" -> false
+            "tester" -> true
             else -> allowWrite
         }
         val specs = toolRegistry.getActiveToolSpecs(readOnlyOnly = !effectiveAllowWrite, includeSubagentTool = false)
         val mode = if (effectiveAllowWrite) parentCtx.mode else PermissionMode.PLAN
         val roleDirective = when (role) {
-            "explorer" -> "You are an EXPLORER subagent (read-only). Rapidly map symbols via repo_map, grep, glob, read_file, and web_search, then return exact file paths, line numbers, and findings."
-            "coder" -> "You are a CODER subagent. Read target files, apply clean minimal edits, and verify with tests/linters before reporting."
-            "reviewer" -> "You are a REVIEWER subagent (read-only). Audit code changes, edge cases, security, and test coverage, reporting concrete issues with path:line."
+            "explorer" -> "You are an EXPLORER subagent (read-only). Map the code with repo_map, grep, glob and read_file (several calls at once). Return exact file paths with line numbers and the facts the parent needs. Quote at most a few lines per finding; never paste whole files."
+            "planner" -> "You are a PLANNER subagent (read-only). Investigate, then return a short numbered plan: files to change, what to change in each, risks, and how to verify. Do not edit anything."
+            "coder" -> "You are a CODER subagent. Read the target files first, make clean minimal edits that match the project style, then run the build, tests or linter to verify. Fix failures before reporting. Report: files changed, what you verified, anything left."
+            "tester" -> "You are a TESTER subagent. Run the project's tests, build and linter (and the program itself when it is a web app: use the browser tool). Do NOT change application code. Report each failure with the command, the error, the likely root cause and path:line."
+            "reviewer" -> "You are a REVIEWER subagent (read-only). Review the changes (git diff, git diff --staged, new files) for bugs, edge cases, security problems, missing tests and inconsistent style. Report findings grouped as blocker / major / minor with path:line and a concrete fix. End with a one-line verdict."
             else -> "You are a focused subagent. Complete the delegated task and return a concise summary."
-        }
+        } + " Your final message goes to the parent agent only: keep it under ~300 words, facts first, no filler."
         val sys = promptBuilder.buildSystemPrompt(parentCtx.projectDir, mode, specs.map { it.name }) +
             "\n\n# Subagent Role\n$roleDirective"
 
         var messages = listOf(LlmMessage("sub_u1", "user", listOf(LlmContentPart.Text(prompt))))
         val subCtx = parentCtx.copy(isSubagent = true, mode = mode)
 
-        for (step in 1..15) {
-            onProgress("Step $step/15")
-            val req = ChatRequest(model = modelId, system = sys, messages = messages, tools = specs, temperature = settings.temperature)
+        val subMaxSteps = if (role == "coder" || role == "tester") 25 else 15
+        for (step in 1..subMaxSteps) {
+            onProgress("Step $step/$subMaxSteps")
+            val req = ChatRequest(model = modelId, system = sys, messages = contextManager.slimForRequest(messages, keepRecent = 10), tools = specs, temperature = settings.temperature)
             val outcome = collectStreamOnce(client, req)
             if (outcome.error != null) return "Subagent error: ${outcome.error}"
             val reply = outcome.assistantMessage
@@ -1091,11 +1141,11 @@ class AgentLoop(
                     return@map LlmContentPart.ToolResult(tc.id, tc.name, "Subagent role '$role' is read-only", true)
                 }
                 val r = toolRegistry.execute(tc.name, args, subCtx)
-                LlmContentPart.ToolResult(tc.id, tc.name, r.output, r.isError)
+                LlmContentPart.ToolResult(tc.id, tc.name, InjectionGuard.wrap(tc.name, InjectionGuard.capOutput(r.output, 15_000)), r.isError)
             }
             messages = messages + LlmMessage("sub_t_${System.nanoTime()}", "tool", results)
         }
-        return messages.lastOrNull()?.plainText()?.ifBlank { "Subagent hit 15-step limit." } ?: "Subagent finished."
+        return messages.lastOrNull()?.plainText()?.ifBlank { "Subagent hit its step limit." } ?: "Subagent finished."
     }
 
     suspend fun generateCommitMessage(projectDir: File, diffSummary: String): Result<String> = runCatching {
@@ -1125,7 +1175,7 @@ class AgentLoop(
         val model = provider?.defaultModel
         val history = loadSessionHistory(sessionId)
         if (history.size <= 4) return@runCatching "Session is already compact (${history.size} messages)."
-        val compacted = contextManager.compact(history, client, model)
+        val compacted = contextManager.compact(history, client, model, todoState.value)
         replaceSessionWithCompacted(sessionId, compacted)
         "Compacted ${history.size} messages into ${compacted.size} messages."
     }

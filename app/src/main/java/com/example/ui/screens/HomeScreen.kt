@@ -101,7 +101,7 @@ fun HomeScreen(
     val isOnline by mainViewModel.isOnline.collectAsStateWithLifecycle()
     val dailyUsage by mainViewModel.dailyUsage.collectAsStateWithLifecycle()
     val telemetryPrefs = remember { com.example.update.Telemetry(context.applicationContext) }
-    var showStatsConsent by remember { mutableStateOf(!telemetryPrefs.consentAsked) }
+    var showStatsConsent by remember { mutableStateOf(telemetryPrefs.needsConsentPrompt()) }
 
     var searchQuery by remember { mutableStateOf("") }
     var showNewSheet by remember { mutableStateOf(false) }

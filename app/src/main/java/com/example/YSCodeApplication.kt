@@ -124,6 +124,7 @@ class AppContainer(context: Context) {
             RepoMapTool(repoMapIndex),
             ReadFileTool(),
             com.example.tools.ViewImageTool(),
+            com.example.tools.CheckTool(),
             WriteFileTool(),
             EditFileTool(),
             MultiEditTool(),

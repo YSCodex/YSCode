@@ -426,7 +426,7 @@ class TaskSubagentTool(
     private val runner: suspend (taskPrompt: String, role: String, allowWrite: Boolean, background: Boolean, modelOverride: String?, ctx: ToolContext) -> String
 ) : Tool {
     override val name = "task"
-    override val description = "Delegate a focused sub-task to an isolated subagent (role: explorer, coder, reviewer, general). Supports background=true for async tasks with notification on completion."
+    override val description = "Delegate a focused sub-task to an isolated subagent (role: explorer, planner, coder, tester, reviewer, general). Supports background=true for async tasks with notification on completion."
     override val risk = Risk.READ
     override val schema: JsonObject = buildJsonObject {
         put("type", "object")
@@ -434,7 +434,7 @@ class TaskSubagentTool(
             putJsonObject("prompt") { put("type", "string"); put("description", "Clear instruction for the subagent") }
             putJsonObject("role") {
                 put("type", "string")
-                put("description", "Subagent specialization: 'explorer' (read-only search), 'coder' (edit+test), 'reviewer' (audit/diff), or 'general'")
+                put("description", "Subagent specialization: 'explorer' (read-only search), 'planner' (read-only plan), 'coder' (edit+test), 'tester' (run tests/build, no code edits), 'reviewer' (audit/diff), or 'general'")
             }
             putJsonObject("allow_write") { put("type", "boolean"); put("description", "Allow write/exec tools (defaults true for 'coder', false otherwise)") }
             putJsonObject("background") { put("type", "boolean"); put("description", "Run asynchronously in background and notify on finish") }

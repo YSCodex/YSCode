@@ -48,7 +48,8 @@ class ContextManager {
     suspend fun compact(
         messages: List<LlmMessage>,
         llmClient: LlmClient?,
-        modelId: String?
+        modelId: String?,
+        todos: List<com.example.tools.TodoItem> = emptyList()
     ): List<LlmMessage> {
         if (messages.size <= 4) return messages
         val keepRecentCount = KEEP_RECENT.coerceAtMost(messages.size - 1)
@@ -110,6 +111,9 @@ class ContextManager {
         val finalSummary = buildString {
             append(summaryText ?: buildDeterministicSummary(body, previousSummary))
             val (files, commands) = touchedFilesAndCommands(body)
+            val openTodos = todos.filter { it.status != "completed" }
+            if (todos.isNotEmpty()) append("\n\n## Todo list (live state: continue from it, do not restart)\n").append(todos.joinToString("\n") { "- [${it.status}] ${it.content}" })
+            if (openTodos.isEmpty() && todos.isNotEmpty()) append("\n(all todo items are completed)")
             if (files.isNotEmpty()) append("\n\n## Files touched (auto)\n").append(files.takeLast(40).joinToString("\n") { "- $it" })
             if (commands.isNotEmpty()) append("\n\n## Recent commands (auto)\n").append(commands.takeLast(15).joinToString("\n") { "- $it" })
             append("\n\nNote: older messages were compacted. For an exact earlier detail that is not above, call the recall tool before asking the user again.")

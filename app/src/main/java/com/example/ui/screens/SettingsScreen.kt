@@ -669,15 +669,21 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Share anonymous usage stats", style = MaterialTheme.typography.titleSmall, color = colors.text)
                                 Text(
-                                    "Off by default. Daily: random ID, app and Android version, CPU type. Never chats, code or keys.",
+                                    "Off by default. Once a day: random ID, app and Android version, CPU type. Only for people 18+. Never chats, code or keys.",
                                     style = MaterialTheme.typography.bodySmall, color = colors.textDim
                                 )
                             }
                             androidx.compose.material3.Switch(
                                 checked = statsOn,
-                                onCheckedChange = { statsOn = it; telem.enabled = it; telem.consentAsked = true }
+                                onCheckedChange = {
+                                    statsOn = it
+                                    telem.enabled = it
+                                    telem.consentAsked = true
+                                    telem.consentVersion = if (it) com.example.update.PRIVACY_NOTICE_VERSION else ""
+                                }
                             )
                         }
+                        com.example.ui.components.PrivacyControls(onStatsOff = { statsOn = false })
                         if (showUpdateDialog) com.example.ui.components.UpdateDialog { showUpdateDialog = false }
                         if (showFeedbackDialog) com.example.ui.components.FeedbackDialog { showFeedbackDialog = false }
 
@@ -685,7 +691,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("YSCode v${com.example.util.CrashReporter.versionName(diagCtx)} • 100% On-Device", style = MaterialTheme.typography.titleSmall, color = colors.text)
                                 Text(
-                                    "Zero telemetry, zero cloud accounts. Connections occur strictly to your configured LLM endpoints, MCP servers, and GitHub URLs.",
+                                    "No accounts and no cloud. Optional anonymous stats are off by default. Connections go to your LLM endpoints, MCP servers, GitHub and, only if you opt in, the YSCode service.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = colors.textDim
                                 )
